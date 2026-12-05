@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>KS SYSTEM 화성2H 현장 실적 통합등록</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0f172a; }
+    #gasFrame { width: 100%; height: 100%; border: 0; display: block; }
+  </style>
+</head>
+<body>
+  <!-- 기존 GAS 통합 현장실적 웹앱 -->
+  <iframe id="gasFrame" allow="camera; microphone"></iframe>
+
+  <!-- 실시간 QR 스캐너 오버레이 (카톡/기본카메라 방식) -->
+  <div id="liveQrModal" class="hidden fixed inset-0 bg-slate-950/90 z-50 flex flex-col justify-between p-4">
+    <div class="flex items-center justify-between text-white pt-1">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 bg-emerald-400 rounded-full animate-ping"></span>
+        <span class="text-sm font-black text-emerald-400">실시간 QR 자동 인식</span>
+      </div>
+      <button type="button" onclick="closeLiveQr()" class="w-9 h-9 rounded-full bg-slate-800 text-white flex items-center justify-center">
+        <i class="fa-solid fa-xmark text-lg"></i>
+      </button>
+    </div>
+
+    <div class="relative w-full max-w-sm mx-auto aspect-square bg-black rounded-3xl overflow-hidden border-2 border-emerald-400/60">
+      <div id="liveQrReader" class="w-full h-full"></div>
+    </div>
+
+    <div class="pb-5 text-center space-y-2.5">
+      <p class="text-xs font-bold text-slate-200">작업지시서 QR을 비추면 셔터 없이 즉시 인식됩니다.</p>
+      <button type="button" onclick="closeLiveQr()" class="px-6 py-3 bg-slate-800 text-white text-xs font-extrabold rounded-2xl">닫기 (직접 입력)</button>
+    </div>
+  </div>
+
+  <script>
+    // ▼ 여기에 기존 통합 모바일현장등록의 GAS 웹앱 URL(/exec)을 입력하세요
+    const GAS_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbxyFhed17VZUB2w8uI3tJnpJsT7ZyJ8XCJqRpUqC5Yq2XAUbZsWbPfxtDWZGZrkduRNAQ/exec';
+
+    const frame = document.getElementById('gasFrame');
+    frame.src = GAS_WEBAPP_URL;
+
+    let qrScanner = null;
+    let isRunning = false;
+    let scanLocked = false;
+
+    // 안쪽 GAS 화면에서 [QR] 버튼을 눌렀을 때 실행
+    window.addEventListener('message', (event) => {
+      if (!event.data || typeof event.data !== 'object') return;
+      if (event.data.type === 'OPEN_LIVE_QR') {
+        openLiveQr();
+      } else if (event.data.type === 'CLOSE_LIVE_QR') {
+        closeLiveQr();
+      }
+    });
+
+    async function openLiveQr() {
+      const modal = document.getElementById('liveQrModal');
+      modal.classList.remove('hidden');
+      scanLocked = false;
+
+      if (isRunning) await closeLiveQr(true);
+
+      try {
+        if (!qrScanner) {
+          const opts = { verbose: false };
+          if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
+            opts.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+          }
+          qrScanner = new Html5Qrcode('liveQrReader', opts);
+        }
+
+        await qrScanner.start(
+          { facingMode: 'environment' },
+          { fps: 15, qrbox: { width: 220, height: 220 }, aspectRatio: 1.0 },
+          (decodedText) => {
+            if (scanLocked) return;
+            scanLocked = true;
+            closeLiveQr();
+            // 인식된 작지번호를 안쪽 GAS 웹앱으로 즉시 전달
+            frame.contentWindow.postMessage({ type: 'QR_SCANNED', code: decodedText }, '*');
+          },
+          () => {}
+        );
+        isRunning = true;
+      } catch (err) {
+        isRunning = false;
+        closeLiveQr();
+        alert('카메라 권한을 허용해 주세요.\n(' + (err && err.message ? err.message : err) + ')');
+      }
+    }
+
+    async function closeLiveQr(keepModal) {
+      if (qrScanner && isRunning) {
+        try { await qrScanner.stop(); } catch (e) {}
+        isRunning = false;
+      }
+      if (!keepModal) {
+        document.getElementById('liveQrModal').classList.add('hidden');
+      }
+    }
+  </script>
+</body>
+</html>
