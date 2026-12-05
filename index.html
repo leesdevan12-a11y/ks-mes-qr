@@ -48,11 +48,16 @@
     let qrScanner = null;
     let isRunning = false;
     let scanLocked = false;
+    let lastGasSource = null;
 
-    // 안쪽 GAS 화면에서 [QR] 버튼을 눌렀을 때 실행
+    // 안쪽 GAS 화면에서 보낸 신호 수신 (이중 iframe의 실제 실행 창 저장)
     window.addEventListener('message', (event) => {
       if (!event.data || typeof event.data !== 'object') return;
-      if (event.data.type === 'OPEN_LIVE_QR') {
+      if (event.data.type === 'GAS_PORTAL_READY') {
+        lastGasSource = event.source;
+        if (lastGasSource) lastGasSource.postMessage({ type: 'HOST_READY' }, '*');
+      } else if (event.data.type === 'OPEN_LIVE_QR') {
+        lastGasSource = event.source;
         openLiveQr();
       } else if (event.data.type === 'CLOSE_LIVE_QR') {
         closeLiveQr();
@@ -82,8 +87,9 @@
             if (scanLocked) return;
             scanLocked = true;
             closeLiveQr();
-            // 인식된 작지번호를 안쪽 GAS 웹앱으로 즉시 전달
-            frame.contentWindow.postMessage({ type: 'QR_SCANNED', code: decodedText }, '*');
+            // 인식된 작지번호를 안쪽 GAS 실제 실행 창으로 즉시 전달
+            const targetWin = lastGasSource || frame.contentWindow;
+            if (targetWin) targetWin.postMessage({ type: 'QR_SCANNED', code: decodedText }, '*');
           },
           () => {}
         );
